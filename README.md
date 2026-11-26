@@ -1,6 +1,139 @@
 # cms-egamma-hlt-reg
 
 This repo provides tools to setup and run the phase2 egamma regression for Spring24 samples.
+For GEN-SIM input and a paired TICL v4/v5 production, use the isolated workflow below.
+The older Spring24 MiniAOD scripts remain available further down.
+
+### GEN-SIM to TICL v4 and v5
+
+The starting sample is
+`/DoubleElectron_FlatPt-1To100-gun/Phase2Spring24GS-140X_mcRun4_realistic_v4-v1/GEN-SIM`.
+The chain is `GEN-SIM -> DIGI/L1TrackTrigger/L1/RAW -> L1P2GT/HLT/ntuples`.
+Each job runs digitisation once and feeds the same `digi.root` to both HLT variants.
+No offline RECO or PAT is needed for these HLT regression trees; changing a data-tier
+label alone would not produce MiniAOD.
+
+Use **CMSSW_16_1_0_pre2**, **el9_amd64_gcc13**, **ExtendedRun4D110**,
+**Phase2C17I13M9**, and **auto:phase2_realistic_T35** as the source-checked starting point.
+The dataset's `140X` tag describes its production, not the conditions to copy blindly
+into a newer reconstruction release. Do not use the old GEN-SIM example's D121 geometry.
+Both signal and minimum-bias pileup inputs must match the Spring24 geometry.
+
+These choices follow the [CMS Spring24/L1 instructions](https://twiki.cern.ch/twiki/bin/view/CMSPublic/SWGuideL1TPhase2Instructions)
+and the [16_1_0_pre2 D110 and TICL workflows](https://github.com/cms-sw/cmssw/blob/CMSSW_16_1_0_pre2/Configuration/PyReleaseValidation/python/upgradeWorkflowComponents.py).
+In this release, v4 uses the baseline HLT configuration; v5 uses `--procModifiers ticl_v5`.
+The latter enables PFN trackster inference and DNN superclustering, as defined in the
+[HLT trackster producer](https://github.com/cms-sw/cmssw/blob/CMSSW_16_1_0_pre2/HLTrigger/Configuration/python/HLT_75e33/modules/hltTiclTrackstersCLUE3DHigh_cfi.py)
+and [superclustering sequence](https://github.com/cms-sw/cmssw/blob/CMSSW_16_1_0_pre2/HLTrigger/Configuration/python/HLT_75e33/sequences/HLTHgcalTiclPFClusteringForEgammaUnseededSequence_cfi.py).
+This is a configuration/source check, **not a validated production release/input combination**.
+
+All campaign and site choices are isolated in `gensim_config.py`, with no extra Python
+dependency. Copy it and pass `--config /absolute/path/my_config.py` to change the campaign,
+pileup, conditions, particle type, resources or EOS endpoint. This is an executable Python
+configuration, so only load files you trust. The default uses PU200 and one thread/stream.
+
+#### Ntuplizer prerequisite
+
+The [upstream ntuplizer at 7c361842](https://github.com/mnmat/EGammaNtuples/tree/7c3618429387634914f699811913e75c69e6e4d1)
+reads an old sorted HGCal rechit collection and opens/closes a ROOT file itself.
+Fresh HLT rechits in 16_1 are `HGCRecHitCollection` (a vector). The companion
+`patches/EGammaNtuples-gensim.patch` updates that type and HLT input tag, gives ROOT file
+ownership to `TFileService`, preserves top-level tree names, and adds `fillLegacyTree`.
+The new workflow sets that option false: the diagnostic `egHLTRun3Tree` relies on extra
+products and positional two-particle assumptions; the matched ECAL/HGCal HLT trees remain
+active. Their HGCal hit map is filled independently of the diagnostic tree.
+
+For a fresh setup, run the following from the `cms-egamma-hlt-reg` directory.
+`setWorkflow.sh` checks out EGammaNtuples at the pinned revision above, checks and applies
+the companion patch, then compiles it. A checkout, patch or CMSSW build failure stops
+setup before the trainer is built.
+
+```bash
+REG_WORKFLOW="$PWD"
+source setWorkflow.sh
+cd "$REG_WORKFLOW"
+```
+
+The setup script creates a new CMSSW area; it does not update an existing checkout.
+For an existing checkout, inspect its local changes before applying the patch and rebuilding.
+The companion patch requires modern HLT rechits and `TFileService`; it is intended for
+this CMSSW baseline, not for processing old offline rechit collections unchanged.
+It addresses ROOT ownership in the plugin but does **not** establish the cause of a
+previous `TList::Clear`/`WriteStreamerInfo` crash. A nonzero `cmsRun` exit stops the chain;
+its output must not be reused.
+
+#### Local preparation and smoke test
+
+```bash
+# No DAS, CMSSW execution, or dataset access:
+python3 runWorkflow.py --gen_sim --dry_run
+
+# Run at CERN after cmsenv and proxy setup; uses the first DAS file by default:
+voms-proxy-init --voms cms --valid 168:00
+python3 runWorkflow.py --gen_sim --n 20 --work_dir gensim_test
+# Or supply --filein root://.../file.root; select --ticl v4 or --ticl v5 if needed.
+```
+
+Use a fresh work directory. Outputs are `output_v4.root` and `output_v5.root`, alongside
+the generated configurations, logs and intermediate EDM files. HLT uses process `HLTX`.
+The D110 `customisePhase2TTOn110` workaround is for reading previously persisted digi
+aliases; it is deliberately absent from fresh in-process digitisation.
+
+#### Condor production
+
+This follows EGamma-Workflow's shared CMSSW runtime, worker scratch directory and EOS
+stage-out pattern. The small dedicated entry point adds exact event slicing, one shared
+DIGI step per pair, deterministic independent job seeds, failure propagation, unique
+diagnostics and non-overwriting stage-out. It does not submit automatically.
+
+```bash
+export X509_USER_PROXY="$HOME/.gridProxy"
+voms-proxy-init --voms cms --valid 168:00 --out "$X509_USER_PROXY"
+python3 runWorkflow.py --gen_sim \
+  --condor Farm_GenSim \
+  --cmssw_dir "$CMSSW_BASE/src" \
+  --proxy "$X509_USER_PROXY" \
+  --output_dir /eos/user/INITIAL/USERNAME/egamma_gensim \
+  --events_per_job 100 --total_events 1000
+cd Farm_GenSim
+condor_submit condor.sub
+```
+
+Replace the EOS path; it must be mounted on the submit host so the output directories
+can be created. The default stage-out endpoint is `root://eosuser.cern.ch/`; change it
+for group EOS or another site. CMSSW must be compiled and visible on worker nodes.
+Use a small pilot to measure memory/disk/runtime before increasing the configuration's
+Condor resources. Jobs that fail are held. Each job returns a diagnostics archive,
+including failed-stage logs, under `Farm_GenSim/logs/`; ROOT intermediates stay in scratch.
+Final files are `v4/output_INDEX.root` and `v5/output_INDEX.root` under the output directory.
+If stage-out partly succeeds, inspect/remove the incomplete pair before retrying; files
+are not overwritten automatically.
+
+For preparation without DAS, pass `--file_list inputs.txt`, containing one
+`/store/path/file.root NEVENTS` pair per line. The farm snapshots the runner and config;
+create a new farm after changing them. Keep the shared CMSSW build unchanged during a run.
+Do not feed this GEN-SIM path through the legacy `fillQueue_GenSim.py`/`setup_htcondor.py` pair.
+
+#### Checks and training handoff
+
+```bash
+python3 -m unittest discover -s tests -v
+python3 htcondor_sample_production/merge.py --work_dir /eos/user/INITIAL/USERNAME/egamma_gensim/v4
+python3 htcondor_sample_production/merge.py --work_dir /eos/user/INITIAL/USERNAME/egamma_gensim/v5
+```
+
+Only merge after confirming both members of every job pair completed successfully.
+Inspect ROOT readability, the entries/finite features of `egRegDataEcalHLTV1` and
+`egRegDataHGCALHLTV1`, and the generated supercluster InputTags before a large production.
+These software checks do not validate physics performance or Spring24 schema compatibility.
+The GEN-SIM entry point stops at ntuples; it does not run the legacy dummy train/test copy.
+The trainer branch currently selected by `setWorkflow.sh` names `egRegDataHGCALV1`, whereas
+the active ntuplizer fills `egRegDataHGCALHLTV1`. Align the trainer's tree and feature list
+in a separate training change before using the new samples. Keep v4 and v5 samples separate
+and use the same job/file partition for their train/test split.
+
+### Legacy Spring24 MiniAOD workflow
+
 Before starting, make sure to set your preferred working directory in:
 - `run_workflow.py`
 - `setup_htcondor.py``
@@ -10,7 +143,7 @@ Before starting, make sure to set your preferred working directory in:
 ### Setup Environment
 
 ```
-.setWorkflow.sh
+source setWorkflow.sh
 ```
 
 ### Test workflow
