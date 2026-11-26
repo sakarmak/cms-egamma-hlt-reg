@@ -39,6 +39,8 @@ reads an old sorted HGCal rechit collection and opens/closes a ROOT file itself.
 Fresh HLT rechits in 16_1 are `HGCRecHitCollection` (a vector). The companion
 `patches/EGammaNtuples-gensim.patch` updates that type and HLT input tag, gives ROOT file
 ownership to `TFileService`, preserves top-level tree names, and adds `fillLegacyTree`.
+It also updates the two upstream test sources to include `catch2/catch_all.hpp`, as used
+by CMSSW_16_1_0_pre2; their existing BuildFile already declares the `catch2` dependency.
 The new workflow sets that option false: the diagnostic `egHLTRun3Tree` relies on extra
 products and positional two-particle assumptions; the matched ECAL/HGCal HLT trees remain
 active. Their HGCal hit map is filled independently of the diagnostic tree.
@@ -113,6 +115,27 @@ For preparation without DAS, pass `--file_list inputs.txt`, containing one
 `/store/path/file.root NEVENTS` pair per line. The farm snapshots the runner and config;
 create a new farm after changing them. Keep the shared CMSSW build unchanged during a run.
 Do not feed this GEN-SIM path through the legacy `fillQueue_GenSim.py`/`setup_htcondor.py` pair.
+
+#### Photon samples
+
+Use `--config gensim_photon_config.py` for
+`/DoublePhoton_FlatPt-1To100-gun/Phase2Spring24GS-140X_mcRun4_realistic_v4-v1/GEN-SIM`.
+This standalone configuration sets both the dataset and `particle: pho`; overriding
+`--sample_gensim` alone does not change the ntuplizer's gen-particle selection.
+It uses the same CMSSW build, pileup and TICL variants as the electron configuration.
+
+```bash
+python3 runWorkflow.py --gen_sim --config gensim_photon_config.py --ticl v4 v5 --dry_run
+python3 runWorkflow.py --gen_sim --config gensim_photon_config.py --ticl v4 v5 --n 20 --work_dir photon_test
+python3 runWorkflow.py --gen_sim --config gensim_photon_config.py --ticl v4 v5 \
+  --condor Farm_Photon --cmssw_dir "$CMSSW_BASE/src" --proxy "$X509_USER_PROXY" \
+  --output_dir /eos/user/INITIAL/USERNAME/egamma_gensim/photon \
+  --events_per_job 100 --total_events 1000
+```
+
+Check the photon smoke-test output before submitting the farm. Use separate farm and
+output directories for electrons and photons. Keep the photon configuration standalone:
+the farm copies it as `gensim_config.py`, so it must not import the electron configuration.
 
 #### Checks and training handoff
 
