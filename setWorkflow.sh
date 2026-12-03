@@ -3,6 +3,10 @@
 #----------------------------------------
 #Setup egamma regression packages 
 #----------------------------------------
+case "${1:-}" in
+    ""|--ntuples-only) ;;
+    *) echo "Usage: source setWorkflow.sh [--ntuples-only]" >&2; return 1 ;;
+esac
 egamma_workflow_dir="$PWD"
 egamma_ntuples_patch="$egamma_workflow_dir/patches/EGammaNtuples-gensim.patch"
 if [ ! -f "$egamma_ntuples_patch" ]; then
@@ -64,12 +68,14 @@ else
 fi
 scram b -j 8 || return 1
 
-if [ ! -e EgRegresTrainerLegacy ]; then
-    git clone -b Run3_2023_mmatthew_CMSSW_13_1_0 https://github.com/mnmat/EgRegresTrainerLegacy.git || return 1
+if [ "${1:-}" != --ntuples-only ]; then
+    if [ ! -e EgRegresTrainerLegacy ]; then
+        git clone -b Run3_2023_mmatthew_CMSSW_13_1_0 https://github.com/mnmat/EgRegresTrainerLegacy.git || return 1
+    fi
+    cd EgRegresTrainerLegacy || return 1
+    gmake RegressionTrainerExe -j 8 || return 1
+    gmake RegressionApplierExe -j 8 || return 1
+    gmake RegressionApplier_newExe -j 8 || return 1
 fi
-cd EgRegresTrainerLegacy || return 1
-gmake RegressionTrainerExe -j 8 || return 1
-gmake RegressionApplierExe -j 8 || return 1
-gmake RegressionApplier_newExe -j 8 || return 1
 cd "$egamma_workflow_dir" || return 1
 python3 -c 'from gensimWorkflow import check_cmssw; from gensim_config import CONFIG; print("Ready: " + str(check_cmssw(CONFIG)))' || return 1

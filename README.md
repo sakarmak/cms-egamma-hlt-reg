@@ -49,7 +49,8 @@ Activate an existing CMSSW area, then run setup from the `cms-egamma-hlt-reg` di
 `setWorkflow.sh` installs into the active `$CMSSW_BASE/src`; it never calls `cmsrel`.
 It checks the release and architecture against `gensim_config.py`, installs the HLT
 customisation if missing, applies the companion patch and compiles the packages.
-A checkout, patch or CMSSW build failure stops setup before the trainer is built.
+For GEN-SIM ntuple production, use `--ntuples-only` to skip the legacy trainer clone
+and build. A checkout, patch or CMSSW build failure still stops setup.
 If `src/.git` is missing, setup runs `git cms-init --upstream-only` in a temporary
 empty directory and installs the resulting Git metadata without replacing existing
 source files. The temporary directory is removed; no new CMSSW release is created.
@@ -62,11 +63,14 @@ export SCRAM_ARCH=el9_amd64_gcc13
 cd "$CMSSW_AREA/src"
 cmsenv
 cd "$REG_WORKFLOW"
-source setWorkflow.sh
+source setWorkflow.sh --ntuples-only
 ```
 
 If setup fails, inspect the error before continuing. Do not append `|| exit 1` in an
 interactive login shell: it would log you out of lxplus.
+Omitting `--ntuples-only` retains the full legacy setup, including trainer builds.
+That trainer needs separate ROOT compatibility work (for example, its `fwdIterator()`
+call does not compile with the ROOT 6.36 environment); the GEN-SIM runner does not use it.
 
 Choose one existing area explicitly, even if several have the same release name.
 Setup can be repeated: existing clones and an already applied patch are reused. An
@@ -162,6 +166,22 @@ Each test needs a new scratch directory. This exercises the worker's own environ
 setup and DIGI/HLT v4/v5 chain. It does not test EOS upload or Condor scheduling/resources.
 Inspect `work/digi.log`, `work/hlt_v4.log` and `work/hlt_v5.log`; require exit code zero
 and valid `work/output_v4.root` and `work/output_v5.root` before submitting the farm.
+
+To estimate production resources using the same paired v4/v5 worker, run two event
+counts from a production farm (not a 20-event smoke-test farm):
+
+```bash
+bash benchmark_egamma_worker.sh "$FARM" 50 100
+# Optional fourth argument: zero-based job row in files.txt (default: 0).
+```
+
+Run on lxplus/Linux with a valid `X509_USER_PROXY`. The worker activates its recorded
+CMSSW area. Each measurement uses fresh local scratch and disables EOS uploads only
+in a temporary worker copy. The script retains logs and `measurements.tsv`, and writes
+`estimate.txt` for the selected job's actual event count. Time and final disk usage are
+approximate projections; reported RSS is measured, not extrapolated. Cache effects,
+input variation and worker hardware can change runtime; final disk usage is not peak
+usage. A failed worker stops the benchmark without an estimate.
 
 #### Photon samples
 
