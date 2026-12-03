@@ -22,7 +22,24 @@ print("Installing into " + os.environ["CMSSW_BASE"])
 PY
 cd "$CMSSW_BASE/src" || return 1
 if [ ! -e .git ]; then
-    git cms-init || return 1
+    # cms-init clones into src, which already contains this framework.
+    (
+        egamma_git_init=$(mktemp -d "$CMSSW_BASE/.egamma-git-init.XXXXXX") || exit 1
+        trap 'rm -rf -- "$egamma_git_init"' EXIT
+        CMSSW_BASE="$egamma_git_init" git cms-init --upstream-only || exit 1
+        python3 - "$egamma_git_init/src" "$CMSSW_BASE/src" <<'PY'
+from pathlib import Path
+import shutil
+import sys
+
+source, target = map(Path, sys.argv[1:])
+# Install metadata last so an interrupted file move can be retried.
+for entry in sorted(source.iterdir(), key=lambda path: path.name == ".git"):
+    destination = target / entry.name
+    if not destination.exists() and not destination.is_symlink():
+        shutil.move(str(entry), str(destination))
+PY
+    ) || return 1
 fi
 if [ ! -f HLTrigger/Configuration/python/customizeHLTforEGamma.py ]; then
     git cms-merge-topic Sam-Harper:EGHLTCustomisation_1230pre6 || return 1

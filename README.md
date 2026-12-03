@@ -50,6 +50,9 @@ Activate an existing CMSSW area, then run setup from the `cms-egamma-hlt-reg` di
 It checks the release and architecture against `gensim_config.py`, installs the HLT
 customisation if missing, applies the companion patch and compiles the packages.
 A checkout, patch or CMSSW build failure stops setup before the trainer is built.
+If `src/.git` is missing, setup runs `git cms-init --upstream-only` in a temporary
+empty directory and installs the resulting Git metadata without replacing existing
+source files. The temporary directory is removed; no new CMSSW release is created.
 
 ```bash
 export REG_WORKFLOW="$PWD"
@@ -61,6 +64,9 @@ cmsenv
 cd "$REG_WORKFLOW"
 source setWorkflow.sh
 ```
+
+If setup fails, inspect the error before continuing. Do not append `|| exit 1` in an
+interactive login shell: it would log you out of lxplus.
 
 Choose one existing area explicitly, even if several have the same release name.
 Setup can be repeated: existing clones and an already applied patch are reused. An
