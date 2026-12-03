@@ -35,7 +35,7 @@ CONFIG = {
         "v5": {"modifiers": ["ticl_v5"], "superclusters": "hltTiclEGammaSuperClusterProducerUnseeded"},
     },
     "condor": {
-        "flavour": "workday", "memory_mb": 8000, "disk_mb": 20000,
-        "desired_os": "EL9", "output_endpoint": "root://eosuser.cern.ch/",
+        "flavour": "workday", "memory_mb": 12000, "disk_mb": 40000,
+        "desired_os": "EL9", "output_endpoint": "root://eoscms.cern.ch/",
     },
 }

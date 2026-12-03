@@ -106,6 +106,8 @@ This follows EGamma-Workflow's shared CMSSW runtime, worker scratch directory an
 stage-out pattern. The small dedicated entry point adds exact event slicing, one shared
 DIGI step per pair, deterministic independent job seeds, failure propagation, unique
 diagnostics and non-overwriting stage-out. It does not submit automatically.
+The runner defaults to at most 100 events per job; each input file's last job may be
+smaller. Both example configurations request `workday`, 12000 MB memory and 40000 MB disk.
 
 ```bash
 export X509_USER_PROXY="$HOME/.gridProxy"
@@ -114,15 +116,15 @@ python3 runWorkflow.py --gen_sim \
   --condor Farm_GenSim \
   --cmssw_dir "$CMSSW_BASE/src" \
   --proxy "$X509_USER_PROXY" \
-  --output_dir /eos/user/INITIAL/USERNAME/egamma_gensim \
+  --output_dir /eos/cms/store/group/YOUR_GROUP/USERNAME/egamma_gensim \
   --events_per_job 100 --total_events 1000
 cd Farm_GenSim
 condor_submit condor.sub
 ```
 
 Replace the EOS path; it must be mounted on the submit host so the output directories
-can be created. The default stage-out endpoint is `root://eosuser.cern.ch/`; change it
-for group EOS or another site. CMSSW must be compiled and visible on worker nodes.
+can be created. The default stage-out endpoint is `root://eoscms.cern.ch/`; change it
+for user EOS or another site. CMSSW must be compiled and visible on worker nodes.
 The farm uses the active `$CMSSW_BASE/src` by default. If supplied, `--cmssw_dir` must
 resolve to that same path. Preparation checks the configured release, architecture and
 customisation imports before querying DAS or creating output directories; local runs
@@ -196,7 +198,7 @@ python3 runWorkflow.py --gen_sim --config gensim_photon_config.py --ticl v4 v5 -
 python3 runWorkflow.py --gen_sim --config gensim_photon_config.py --ticl v4 v5 --n 20 --work_dir photon_test
 python3 runWorkflow.py --gen_sim --config gensim_photon_config.py --ticl v4 v5 \
   --condor Farm_Photon --cmssw_dir "$CMSSW_BASE/src" --proxy "$X509_USER_PROXY" \
-  --output_dir /eos/user/INITIAL/USERNAME/egamma_gensim/photon \
+  --output_dir /eos/cms/store/group/YOUR_GROUP/USERNAME/egamma_gensim/photon \
   --events_per_job 100 --total_events 1000
 ```
 
@@ -208,8 +210,8 @@ the farm copies it as `gensim_config.py`, so it must not import the electron con
 
 ```bash
 python3 -m unittest discover -s tests -v
-python3 htcondor_sample_production/merge.py --work_dir /eos/user/INITIAL/USERNAME/egamma_gensim/v4
-python3 htcondor_sample_production/merge.py --work_dir /eos/user/INITIAL/USERNAME/egamma_gensim/v5
+python3 htcondor_sample_production/merge.py --work_dir /eos/cms/store/group/YOUR_GROUP/USERNAME/egamma_gensim/v4
+python3 htcondor_sample_production/merge.py --work_dir /eos/cms/store/group/YOUR_GROUP/USERNAME/egamma_gensim/v5
 ```
 
 Only merge after confirming both members of every job pair completed successfully.
