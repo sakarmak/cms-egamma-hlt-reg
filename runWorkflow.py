@@ -20,30 +20,6 @@ def getFile(sample):
         exit(0)
     return files_[0]
 
-def setup_gensim_cfg():
-    file = "/eos/cms/store/group/dpg_hgcal/comm_hgcal/mmatthew/BDT/high_stats/electrons/s1GenSim/00c66fb0-0aae-421d-a429-12abec9dbb2e.root"
-    setupHLT = "cmsDriver.py \
---python_filename test_noL1P2GT_cfg.py \
---eventcontent FEVTDEBUGHLT \
---pileup AVE_200_BX_25ns \
---customise SLHCUpgradeSimulations/Configuration/aging.customise_aging_1000,SimGeneral/MixingModule/customiseStoredTPConfig.higherPtTP,Configuration/DataProcessing/Utils.addMonitoring,L1Trigger/Configuration/customisePhase2FEVTDEBUGHLT.customisePhase2FEVTDEBUGHLT,L1Trigger/Configuration/customisePhase2TTOn110.customisePhase2TTOn110,EgRegresNtuples/EGammaNtuples/customizeHLTForEgammaNtuples.customiseHLTForEGammaNtuples,HLTrigger/Configuration/customizeHLTforEGamma.customiseEGammaMenuDev,HLTrigger/Configuration/customizeHLTforEGamma.customiseEGammaInputContent \
- --datatier GEN-SIM-DIGI-RAW \
---fileout file:test.root \
---pileup_input dbs:/MinBias_TuneCP5_14TeV-pythia8/Phase2Spring24GS-140X_mcRun4_realistic_v4-v1/GEN-SIM \
---conditions 140X_mcRun4_realistic_v4 \
---step DIGI:pdigi_valid,L1TrackTrigger,L1,DIGI2RAW,HLT:75e33 \
---nThreads 8 \
---geometry ExtendedRun4D121 \
---nStreams 2 \
---filein file:/eos/cms/store/group/dpg_hgcal/comm_hgcal/mmatthew/BDT/high_stats/electrons/s1GenSim/4d53b6f8-d99b-407f-a03a-516709227b66.root \
---era Phase2C17I13M9 \
---mc \
--n 8"
-    os.system("voms-proxy-init --voms cms --valid 168:00")
-    os.system(setupHLT)
- 
-    
-
 def setup_spring24_cfg():
     file = getFile(SAMPLE_SPRING24)
     setupL1 = " cmsDriver.py Phase2 -s L1,L1TrackTrigger \
@@ -105,13 +81,18 @@ def create_train_test_split():
     cmd3 = "cp %s/HLTAnalyzerTree_IDEAL_Flat_train.root %s/HLTAnalyzerTree_IDEAL_Flat_test.root"%(ntupDir,ntupDir)
     os.system("%s;%s;%s"%(cmd1,cmd2,cmd3))
 
-parser = argparse.ArgumentParser()
+# Keep the GEN-SIM production path separate from the legacy training smoke test.
+if "--gen_sim" in sys.argv:
+    from gensimWorkflow import main
+    main([arg for arg in sys.argv[1:] if arg != "--gen_sim"])
+    sys.exit(0)
+
+parser = argparse.ArgumentParser(epilog="For GEN-SIM production: runWorkflow.py --gen_sim --help")
 parser.add_argument("--reg_only",action="store_true",default=False)
 parser.add_argument("--sample_gensim",type=str,default = "/DoubleElectron_FlatPt-1To100-gun/Phase2Spring24GS-140X_mcRun4_realistic_v4-v1/GEN-SIM")
 parser.add_argument("--sample_spring24",type=str,default = "/DoubleElectron_FlatPt-1To100-gun/Phase2Spring24DIGIRECOMiniAOD-PU200_Trk1GeV_140X_mcRun4_realistic_v4-v2/GEN-SIM-DIGI-RAW-MINIAOD")
 parser.add_argument("--n",type=int,default=20)
 parser.add_argument("--work_dir",type=str,default="/afs/cern.ch/work/s/sakarmak/private/EGammaHLT_Regression_16_1_0_pre2/cms-egamma-hlt-reg")
-parser.add_argument("--gen_sim",action="store_true",default=False)
 args = parser.parse_args()
 
 
@@ -124,10 +105,7 @@ SAMPLE_SPRING24 = args.sample_spring24
 print(args)
 
 if not args.reg_only:
-    if not args.gen_sim:
-        setup_spring24_cfg()
-    else: 
-        setup_gensim_cfg()
+    setup_spring24_cfg()
     create_train_test_split()
     run_reg()
 else:

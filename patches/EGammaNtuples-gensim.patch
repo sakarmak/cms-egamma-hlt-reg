@@ -1,0 +1,207 @@
+--- a/plugins/EGammaNtuples.cc
++++ b/plugins/EGammaNtuples.cc
+@@ -59,6 +59,8 @@
+ 
+ #include "RecoLocalCalo/HGCalRecAlgos/interface/RecHitTools.h"
+ 
++#include "TDirectory.h"
++#include "TFile.h"
+ #include "TTree.h"
+ 
+ #include "RecoEcal/EgammaCoreTools/interface/EcalTools.h"
+@@ -79,8 +81,6 @@
+ using namespace reco;
+ 
+ namespace {
+-
+-  typedef edm::SortedCollection<HGCRecHit> HGCRecHitCollectionOld;
+ 
+   //bool is if a valid dr was found, float is the dr
+   std::pair<bool, float> getMaxDRNonSeedCluster(const reco::SuperCluster& sc) {
+@@ -131,7 +131,7 @@
+   float cal_r9(const reco::SuperCluster&, const EcalRecHitCollection&, const CaloTopology&, const bool);
+   float cal_r28(const reco::SuperCluster&, const bool);
+   virtual void fillHitMap(std::map<DetId, const HGCRecHit*>& hitMap, 
+-      const HGCRecHitCollectionOld& rechitsHGCEE) const;
++      const HGCRecHitCollection& rechitsHGCEE) const;
+   std::vector<DetId> getNeighbors(const DetId, const float, const CaloSubdetectorGeometry*);
+   void fillRegDataEGRun3Tree(const edm::Event& iEvent, const edm::EventSetup& iSetup);
+   void fillRegDataEcalV1(const reco::SuperCluster& sc, const EcalRecHitCollection& recHits,const reco::GenParticle& gPs);
+@@ -150,7 +150,7 @@
+   edm::EDGetTokenT<std::vector<reco::SuperCluster>> scBarrelL1SeededToken_;
+   edm::EDGetTokenT<std::vector<reco::SuperCluster>> scHGCalL1SeededToken_;
+   edm::EDGetTokenT<edm::SortedCollection<EcalRecHit,edm::StrictWeakOrdering<EcalRecHit>>> ebRecHitsToken_;
+-  edm::EDGetTokenT<edm::SortedCollection<HGCRecHit,edm::StrictWeakOrdering<HGCRecHit>>> eeRecHitsToken_;
++  edm::EDGetTokenT<HGCRecHitCollection> eeRecHitsToken_;
+   edm::EDGetTokenT<reco::RecoEcalCandidateIsolationMap> sigmaIEtaIEtaToken_;
+   edm::EDGetTokenT<reco::RecoEcalCandidateIsolationMap> sigmaIPhiIPhiToken_;
+   edm::EDGetTokenT<reco::RecoEcalCandidateIsolationMap> sigmaIEtaIEtaNoiseCleanedToken_;
+@@ -161,6 +161,7 @@
+   edm::EDGetTokenT<reco::VertexCollection> verticesToken_;
+   edm::EDGetTokenT<reco::PFRecHitCollection> pfRecHitsHGCALToken_;
+   std::string pType_;
++  bool fillLegacyTree_;
+ 
+   edm::ESGetToken<CaloGeometry, CaloGeometryRecord> caloGeomToken_;
+   edm::ESGetToken<CaloTopology, CaloTopologyRecord> caloTopoToken_;
+@@ -178,12 +179,11 @@
+   edm::Handle<reco::VertexCollection> vertices_;
+ 
+   
+-  TFile *newfile = new TFile("output.root", "RECREATE","",207);
+-  TTree* egRun3Tree = new TTree("egHLTRun3Tree","egHLTRun3Tree");
+-  TTree* egRegDataEcalV1Tree = new TTree("egRegDataEcalV1","egRegDataEcalV1");
+-  TTree* egRegDataEcalHLTV1Tree = new TTree("egRegDataEcalHLTV1","egRegDataEcalHLTV1");
+-  TTree* egRegDataHGCALV1Tree = new TTree("egRegDataHGCALV1","egRegDataHGCALV1");
+-  TTree* egRegDataHGCALHLTV1Tree = new TTree("egRegDataHGCALHLTV1","egRegDataHGCALHLTV1");
++  TTree* egRun3Tree;
++  TTree* egRegDataEcalV1Tree;
++  TTree* egRegDataEcalHLTV1Tree;
++  TTree* egRegDataHGCALV1Tree;
++  TTree* egRegDataHGCALHLTV1Tree;
+ 
+   // egRun3Tree
+ 
+@@ -365,7 +365,7 @@
+   scBarrelL1SeededToken_(consumes<std::vector<reco::SuperCluster>>(iConfig.getParameter<edm::InputTag>("scBarrelL1Seeded"))),
+   scHGCalL1SeededToken_(consumes<std::vector<reco::SuperCluster>>(iConfig.getParameter<edm::InputTag>("scHGCalL1Seeded"))),
+   ebRecHitsToken_(consumes<edm::SortedCollection<EcalRecHit,edm::StrictWeakOrdering<EcalRecHit>>>(iConfig.getParameter<edm::InputTag>("ebRecHits"))),
+-  eeRecHitsToken_(consumes<edm::SortedCollection<HGCRecHit,edm::StrictWeakOrdering<HGCRecHit>>>(iConfig.getParameter<edm::InputTag>("eeRecHits"))),
++  eeRecHitsToken_(consumes<HGCRecHitCollection>(iConfig.getParameter<edm::InputTag>("eeRecHits"))),
+   sigmaIEtaIEtaToken_(consumes<reco::RecoEcalCandidateIsolationMap> (iConfig.getParameter<edm::InputTag>("sigmaIEtaIEta"))),
+   sigmaIPhiIPhiToken_(consumes<reco::RecoEcalCandidateIsolationMap> (iConfig.getParameter<edm::InputTag>("sigmaIPhiIPhi"))),
+   sigmaIEtaIEtaNoiseCleanedToken_(consumes<reco::RecoEcalCandidateIsolationMap> (iConfig.getParameter<edm::InputTag>("sigmaIEtaIEtaNoiseCleaned"))),
+@@ -376,12 +376,13 @@
+   verticesToken_(consumes<reco::VertexCollection>(iConfig.getParameter<edm::InputTag>("vertices"))),
+   pfRecHitsHGCALToken_(consumes<reco::PFRecHitCollection>(iConfig.getParameter<edm::InputTag>("pfHGCALRecHits"))),
+   pType_(iConfig.getParameter<std::string>("pType")),
++  fillLegacyTree_(iConfig.getParameter<bool>("fillLegacyTree")),
+   caloGeomToken_(esConsumes<CaloGeometry, CaloGeometryRecord>()),
+   caloTopoToken_(esConsumes<CaloTopology, CaloTopologyRecord>()){
+ #ifdef THIS_IS_AN_EVENTSETUP_EXAMPLE
+   setupDataToken_ = esConsumes<SetupData, SetupRecord>();
+ #endif
+-  //now do what ever initialization is needed
++  usesResource(TFileService::kSharedResource);
+ 
+   hgcalShowerShapes_.setTokens<edm::Transition::Event>(consumesCollector());
+ }
+@@ -418,7 +419,7 @@
+   edm::Handle<EcalRecHitCollection> ebRecHitsHandle;  
+   iEvent.getByToken(ebRecHitsToken_, ebRecHitsHandle);
+ 
+-  edm::Handle<HGCRecHitCollectionOld> eeRecHitsHandle;
++  edm::Handle<HGCRecHitCollection> eeRecHitsHandle;
+   iEvent.getByToken(eeRecHitsToken_, eeRecHitsHandle);
+ 
+   edm::Handle<reco::RecoEcalCandidateIsolationMap> sigmaIEtaIEtaHandle;
+@@ -907,7 +908,7 @@
+ }
+ 
+ void EGammaNtuples::fillHitMap(std::map<DetId, const HGCRecHit*>& hitMap,
+-                                const HGCRecHitCollectionOld& rechitsHGCEE) const {
++                                const HGCRecHitCollection& rechitsHGCEE) const {
+   hitMap.clear();
+   for (const auto& hit : rechitsHGCEE) {
+     hitMap.emplace(hit.detid(), &hit);
+@@ -984,7 +985,7 @@
+   recHitTools_.setGeometry(*caloGeometry_);
+   int hgcalEEId = DetId::HGCalEE;
+   
+-  fillRegDataEGRun3Tree(iEvent, iSetup);
++  if (fillLegacyTree_) fillRegDataEGRun3Tree(iEvent, iSetup);
+   std::cout << "Finished Building Run3Trees" << std::endl;
+ 
+   const auto& bScs = iEvent.get(scBarrelL1SeededToken_);
+@@ -993,8 +994,9 @@
+ 
+   edm::Handle<EcalRecHitCollection> ebRecHitsHandle;  
+   iEvent.getByToken(ebRecHitsToken_, ebRecHitsHandle);
+-  edm::Handle<HGCRecHitCollectionOld> eeRecHitsHandle;
++  edm::Handle<HGCRecHitCollection> eeRecHitsHandle;
+   iEvent.getByToken(eeRecHitsToken_, eeRecHitsHandle);
++  fillHitMap(hitMap, *eeRecHitsHandle);
+   //edm::Handle<reco::PFRecHitCollection> pfRecHitsHGCALHandle;
+   //iEvent.getByToken(pfRecHitsHGCALToken_, pfRecHitsHGCALHandle);
+ 
+@@ -1007,7 +1009,7 @@
+   //std::cout << (*pfRecHitsHGCALHandle).size() << std::endl;
+   nrHitsEB1GeV = countRecHits(ebRecHitsHandle, hitsEnergyThreshold_);
+   nrHitsEE1GeV = countRecHits(eeRecHitsHandle, hitsEnergyThreshold_);
+-  iEvent.getByToken(verticesToken_, vertices_);
++  if (fillLegacyTree_) iEvent.getByToken(verticesToken_, vertices_);
+ 
+ 
+   auto objs = getGenParticles(gPs,pType_);
+@@ -1044,6 +1046,14 @@
+ 
+ // ------------ method called once each job just before starting event loop  ------------
+ void EGammaNtuples::beginJob() {
++  edm::Service<TFileService> fs;
++  // Keep the existing top-level tree names and restore ROOT directory ownership.
++  TDirectory::TContext context(&fs->file());
++  egRun3Tree = new TTree("egHLTRun3Tree","egHLTRun3Tree");
++  egRegDataEcalV1Tree = new TTree("egRegDataEcalV1","egRegDataEcalV1");
++  egRegDataEcalHLTV1Tree = new TTree("egRegDataEcalHLTV1","egRegDataEcalHLTV1");
++  egRegDataHGCALV1Tree = new TTree("egRegDataHGCALV1","egRegDataHGCALV1");
++  egRegDataHGCALHLTV1Tree = new TTree("egRegDataHGCALHLTV1","egRegDataHGCALHLTV1");
+ 
+   // egRun3Tree
+   egRun3Tree->Branch("runnr", &run_nr);
+@@ -1177,29 +1187,21 @@
+ }
+ 
+ // ------------ method called once each job just after ending the event loop  ------------
+-void EGammaNtuples::endJob() {
+-  // please remove this method if not needed
+-  newfile->cd();
+-  egRun3Tree->Write();
+-  egRegDataEcalV1Tree->Write();
+-  egRegDataEcalHLTV1Tree->Write();
+-  egRegDataHGCALV1Tree->Write();
+-  egRegDataHGCALHLTV1Tree->Write();
+-  newfile->Close();
+-}
++void EGammaNtuples::endJob() {}
+ 
+ // ------------ method fills 'descriptions' with the allowed parameters for the module  ------------
+ void EGammaNtuples::fillDescriptions(edm::ConfigurationDescriptions& descriptions) {
+   //The following says we do not know what parameters are allowed so do no validation
+   // Please change this to state exactly what you do use, even if it is no parameters
+   edm::ParameterSetDescription desc;
++  desc.add<bool>("fillLegacyTree", true);
+   desc.add<edm::InputTag>("genParticles",edm::InputTag("genParticles"));
+   desc.add<edm::InputTag>("eGammaObjects", edm::InputTag("hltEgammaHLTExtra",""));
+   desc.add<edm::InputTag>("eGammaObjectsUnSeeded",edm::InputTag("hltEgammaHLTExtra","Unseeded"));
+   desc.add<edm::InputTag>("scBarrelL1Seeded", edm::InputTag("hltParticleFlowSuperClusterECALUnseeded","particleFlowSuperClusterECALBarrel"));
+   desc.add<edm::InputTag>("scHGCalL1Seeded", edm::InputTag("hltParticleFlowSuperClusterHGCalFromTICLUnseeded",""));
+   desc.add<edm::InputTag>("ebRecHits", edm::InputTag("hltEgammaHLTExtra","EcalRecHitsEB"));
+-  desc.add<edm::InputTag>("eeRecHits", edm::InputTag("HGCalRecHit","HGCEERecHits"));
++  desc.add<edm::InputTag>("eeRecHits", edm::InputTag("hltHGCalRecHit","HGCEERecHits"));
+   desc.add<edm::InputTag>("sigmaIEtaIEta", edm::InputTag("hltEgammaClusterShapeUnseeded","sigmaIEtaIEta5x5"));
+   desc.add<edm::InputTag>("sigmaIPhiIPhi", edm::InputTag("hltEgammaClusterShapeUnseeded","sigmaIPhiIPhi5x5"));
+   desc.add<edm::InputTag>("sigmaIEtaIEtaNoiseCleaned", edm::InputTag("hltEgammaClusterShapeUnseeded","sigmaIEtaIEta5x5NoiseCleaned"));
+--- a/python/customizeHLTForEgammaNtuples.py
++++ b/python/customizeHLTForEgammaNtuples.py
+@@ -2,6 +2,8 @@
+ import FWCore.ParameterSet.Config as cms
+ 
+ def customiseHLTForEGammaNtuples(process):
++
++    process.TFileService = cms.Service("TFileService", fileName=cms.string("output.root"))
+ 
+     process.EGammaNtuples = EGammaNtuples.clone(
+         pType = "ele",
+--- a/test/test_catch2_main.cc
++++ b/test/test_catch2_main.cc
+@@ -1,2 +1,2 @@
+ #define CATCH_CONFIG_MAIN
+-#include "catch.hpp"
++#include "catch2/catch_all.hpp"
+--- a/test/test_catch2_EGammaNtuples.cc
++++ b/test/test_catch2_EGammaNtuples.cc
+@@ -1,3 +1,3 @@
+-#include "catch.hpp"
++#include "catch2/catch_all.hpp"
+ #include "FWCore/TestProcessor/interface/TestProcessor.h"
+ #include "FWCore/Utilities/interface/Exception.h"

@@ -1,6 +1,7 @@
 # cms-egamma-hlt-reg
 
 This repo provides tools to setup and run the phase2 egamma regression for Spring24 samples.
+For GEN-SIM input, see [GEN-SIM input](#gen-sim-input-ticl-v4-and-v5) below.
 Before starting, make sure to set your preferred working directory in:
 - `run_workflow.py`
 - `setup_htcondor.py``
@@ -9,8 +10,10 @@ Before starting, make sure to set your preferred working directory in:
 
 ### Setup Environment
 
+Activate your existing CMSSW area with `cmsenv`, then run setup from this repository.
+
 ```
-.setWorkflow.sh
+source setWorkflow.sh
 ```
 
 ### Test workflow
@@ -76,3 +79,41 @@ The BDT can be trained on the samples using
 ```
 python3 run_Workflow --reg_only
 ``` 
+
+### GEN-SIM input (TICL v4 and v5)
+
+Use **CMSSW_16_1_0_pre2** (`el9_amd64_gcc13`) with this repository inside its `src`
+directory. Setup applies the ntuplizer patch and builds in that same CMSSW area.
+This mode produces ntuples: DIGI runs once, then HLT runs for both TICL versions.
+
+```bash
+source /cvmfs/cms.cern.ch/cmsset_default.sh
+export SCRAM_ARCH=el9_amd64_gcc13
+cd /path/to/CMSSW_16_1_0_pre2/src
+cmsenv
+cd cms-egamma-hlt-reg
+source setWorkflow.sh --ntuples-only
+
+export X509_USER_PROXY="$HOME/.gridProxy"
+voms-proxy-init --voms cms --valid 168:00 --out "$X509_USER_PROXY"
+CONFIG=gensim_config.py  # Use gensim_photon_config.py for photons.
+python3 runWorkflow.py --gen_sim --config "$CONFIG" --ticl v4 v5 \
+  --n 20 --work_dir gensim_test
+```
+
+The config files contain the dataset, pileup, conditions, Condor resources and EOS
+endpoint. After the local test succeeds, prepare and submit a new farm:
+
+```bash
+python3 runWorkflow.py --gen_sim --config "$CONFIG" --ticl v4 v5 \
+  --condor Farm_GenSim --cmssw_dir "$CMSSW_BASE/src" \
+  --proxy "$X509_USER_PROXY" \
+  --output_dir /eos/cms/store/group/GROUP/USER/egamma_gensim \
+  --events_per_job 100 --total_events 1000
+(cd Farm_GenSim && condor_submit condor.sub)
+```
+
+Replace the EOS path and use separate farm/output directories for electrons and
+photons. Set `--total_events -1` for the full dataset. Workers use the same compiled
+CMSSW and local scratch; outputs go to `v4/output_INDEX.root` and
+`v5/output_INDEX.root` under the EOS directory, with diagnostics in `Farm_GenSim/logs/`.
